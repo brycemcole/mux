@@ -1,0 +1,99 @@
+name: Mux
+options:
+  minimumXcodeGenVersion: 2.45.0
+  deploymentTarget:
+    iOS: "26.0"
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    SWIFT_APPROACHABLE_CONCURRENCY: YES
+    SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+    IPHONEOS_DEPLOYMENT_TARGET: "26.0"
+    CODE_SIGN_STYLE: Automatic
+    DEVELOPMENT_TEAM: A792L5W262
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+packages:
+  SwiftTerm:
+    url: https://github.com/migueldeicaza/SwiftTerm.git
+    exactVersion: 1.21.0
+  Citadel:
+    url: https://github.com/orlandos-nl/Citadel.git
+    from: 0.9.0
+  SwiftCollections:
+    url: https://github.com/apple/swift-collections.git
+    exactVersion: 1.3.0
+  SwiftNIO:
+    url: https://github.com/apple/swift-nio.git
+    exactVersion: 2.95.0
+targets:
+  Mux:
+    type: application
+    platform: iOS
+    sources:
+      - path: Mux
+      - path: Shared
+    settings:
+      base:
+        PRODUCT_NAME: Mux
+        PRODUCT_BUNDLE_IDENTIFIER: com.brycecole.mux
+        INFOPLIST_FILE: Mux/Info.plist
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "2"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        IPHONEOS_DEPLOYMENT_TARGET: "26.0"
+        SUPPORTS_MACCATALYST: NO
+    dependencies:
+      - target: MuxActivityExtension
+        embed: true
+      - package: SwiftTerm
+      - package: Citadel
+      - sdk: ActivityKit.framework
+  MuxActivityExtension:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: MuxActivityExtension
+      - path: Shared
+    settings:
+      base:
+        PRODUCT_NAME: MuxActivityExtension
+        PRODUCT_BUNDLE_IDENTIFIER: com.brycecole.mux.activity
+        INFOPLIST_FILE: MuxActivityExtension/Info.plist
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "2"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        IPHONEOS_DEPLOYMENT_TARGET: "26.0"
+        SKIP_INSTALL: YES
+    dependencies:
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework
+      - sdk: ActivityKit.framework
+  MuxTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: MuxTests
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.brycecole.mux.tests
+        GENERATE_INFOPLIST_FILE: YES
+        IPHONEOS_DEPLOYMENT_TARGET: "26.0"
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Mux.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Mux"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+    dependencies:
+      - target: Mux
+schemes:
+  Mux:
+    build:
+      targets:
+        Mux: all
+        MuxTests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - MuxTests

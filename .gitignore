@@ -1,0 +1,11 @@
+.DS_Store
+build/
+.build-dd/
+.derivedData/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+.env
+*.p8
+*.pem
+*.mobileprovision
