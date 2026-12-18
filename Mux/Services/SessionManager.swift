@@ -170,7 +170,7 @@ final class SessionManager {
         if reuseExisting, preset == nil, let existing = existingSession(for: device.id) {
             existing.applyPreferences(from: store)
             focus(existing)
-            existing.verifyAliveOrReconnect()
+            existing.verifyAliveOrReconnect(isAutomatic: false)
             return existing
         }
 
@@ -286,7 +286,7 @@ final class SessionManager {
         case .active:
             endBackgroundTaskIfNeeded()
             for session in sessions {
-                session.verifyAliveOrReconnect()
+                session.verifyAliveOrReconnect(isAutomatic: true)
             }
         default:
             break
@@ -302,8 +302,8 @@ final class SessionManager {
                 let changed = self.lastPathSignature != nil && self.lastPathSignature != signature
                 self.lastPathSignature = signature
                 guard changed, path.status == .satisfied else { return }
-                for session in self.sessions where session.autoReconnectEnabled {
-                    session.verifyAliveOrReconnect()
+                for session in self.sessions {
+                    session.verifyAliveOrReconnect(isAutomatic: true)
                 }
             }
         }
