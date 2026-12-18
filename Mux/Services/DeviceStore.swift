@@ -81,9 +81,9 @@ final class DeviceStore {
         }
     }
 
-    init() {
-        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-        let dir = appSupport.appendingPathComponent("Mux", isDirectory: true)
+    init(storageDirectory: URL? = nil) {
+        let dir = storageDirectory ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)
+            .first!.appendingPathComponent("Mux", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         self.baseURL = dir
         self.devicesURL = dir.appendingPathComponent("devices.json")

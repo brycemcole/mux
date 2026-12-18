@@ -1500,6 +1500,8 @@ final class TerminalSession: Identifiable {
     private var reconnectTask: Task<Void, Never>?
     private var reconnectAttempts: Int = 0
     private var userInitiatedDisconnect: Bool = false
+    private var connectionEpoch: UInt64 = 0
+    private weak var preferencesStore: DeviceStore?
 
     private var urlScanTail: String = ""
     private var oscScanTail: String = ""
@@ -1564,12 +1566,17 @@ final class TerminalSession: Identifiable {
     }
 
     func applyPreferences(from store: DeviceStore) {
+        preferencesStore = store
         autoReconnectEnabled = store.autoReconnect
         verifyHostKeysEnabled = store.verifyHostKeys
         notifyOnAgentReadyEnabled = store.notifyOnAgentReady
         visualBellEnabled = store.visualBellEnabled
         terminalView.useMetalPreferred = store.useMetalRenderer
         terminalView.bellStyle = store.visualBellEnabled ? .soundAndVisual : .sound
+    }
+
+    private var effectiveAutoReconnectEnabled: Bool {
+        preferencesStore?.autoReconnect ?? autoReconnectEnabled
     }
 
     func ensureCredentials(from store: DeviceStore) {
@@ -1613,21 +1620,26 @@ final class TerminalSession: Identifiable {
         liveActivity.didSuspendInBackground()
     }
 
-    func verifyAliveOrReconnect() {
+    func verifyAliveOrReconnect(isAutomatic: Bool) {
+        let epoch = connectionEpoch
         Task { [weak self] in
-            guard let self else { return }
+            guard let self, self.checkIsCurrent(epoch: epoch, isAutomatic: isAutomatic) else { return }
             switch self.state {
             case .disconnected:
                 self.reconnect()
             case .connected:
                 let passiveAlive = await self.connection.isConnected()
+                guard self.checkIsCurrent(epoch: epoch, isAutomatic: isAutomatic),
+                      self.state.isConnected else { return }
                 if !passiveAlive {
                     self.reconnect()
                     return
                 }
                 if Date().timeIntervalSince(self.connectedAt) > 2 {
                     let probeAlive = await self.probeConnectionAlive(timeout: .seconds(3))
-                    if !probeAlive && self.state.isConnected {
+                    guard self.checkIsCurrent(epoch: epoch, isAutomatic: isAutomatic),
+                          self.state.isConnected else { return }
+                    if !probeAlive {
                         self.reconnect()
                     }
                 }
@@ -1635,6 +1647,10 @@ final class TerminalSession: Identifiable {
                 break
             }
         }
+    }
+
+    private func checkIsCurrent(epoch: UInt64, isAutomatic: Bool) -> Bool {
+        connectionEpoch == epoch && (!isAutomatic || (effectiveAutoReconnectEnabled && !userInitiatedDisconnect))
     }
 
     private func probeConnectionAlive(timeout: Duration) async -> Bool {
@@ -1679,6 +1695,7 @@ final class TerminalSession: Identifiable {
         endLiveActivity: Bool = true,
         closeActorAsync: Bool = true
     ) {
+        connectionEpoch &+= 1
         userInitiatedDisconnect = isUserAction
         reconnectTask?.cancel()
         reconnectTask = nil
@@ -2366,6 +2383,7 @@ final class TerminalSession: Identifiable {
     }
 
     private func startConnection(isReconnect: Bool = false) {
+        connectionEpoch &+= 1
         let priorRun = runTask
         priorRun?.cancel()
         outputConsumerTask?.cancel()
@@ -2471,6 +2489,7 @@ final class TerminalSession: Identifiable {
 
         let actor = connection
         let runID = UUID()
+        let epoch = connectionEpoch
         runTask = Task { [weak self] in
             await actor.close()
             _ = await priorRun?.value
@@ -2487,11 +2506,13 @@ final class TerminalSession: Identifiable {
                     outputContinuation: inboundContinuation,
                     onConnected: { [weak self] in
                         Task { @MainActor in
-                            self?.reconnectAttempts = 0
-                            self?.state = .connected
-                            self?.connectedAt = Date()
-                            self?.liveActivity.didConnect()
-                            self?.startProcessMonitor()
+                            guard let self, self.connectionEpoch == epoch,
+                                  self.state == .connecting else { return }
+                            self.reconnectAttempts = 0
+                            self.state = .connected
+                            self.connectedAt = Date()
+                            self.liveActivity.didConnect()
+                            self.startProcessMonitor()
                         }
                     }
                 )
@@ -2503,6 +2524,7 @@ final class TerminalSession: Identifiable {
                 inboundContinuation.finish()
             } catch {
                 inboundContinuation.finish()
+                guard !Task.isCancelled, self?.connectionEpoch == epoch else { return }
                 if Self.isConnectTimeoutError(error),
                    HostKeyPromptCoordinator.shared.hasChallenge(host: config.host, port: config.port)
                 {
@@ -2510,7 +2532,7 @@ final class TerminalSession: Identifiable {
                         host: config.host,
                         port: config.port
                     )
-                    guard !Task.isCancelled, let self else { return }
+                    guard !Task.isCancelled, let self, self.connectionEpoch == epoch else { return }
                     if approved {
                         self.startConnection(isReconnect: true)
                     } else {
@@ -2542,7 +2564,7 @@ final class TerminalSession: Identifiable {
         feedStatusLine("\r\n\u{1B}[31m[mux] \(reason)\u{1B}[0m\r\n")
 
         guard allowReconnect,
-              autoReconnectEnabled,
+              effectiveAutoReconnectEnabled,
               !userInitiatedDisconnect,
               reconnectAttempts < 3
         else { return }
@@ -2552,9 +2574,11 @@ final class TerminalSession: Identifiable {
         feedStatusLine("\u{1B}[90m[mux] Reconnecting in \(Int(delaySeconds.rounded()))s (attempt \(reconnectAttempts)/3)…\u{1B}[0m\r\n")
 
         reconnectTask?.cancel()
+        let epoch = connectionEpoch
         reconnectTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(delaySeconds))
-            guard !Task.isCancelled, let self else { return }
+            guard !Task.isCancelled, let self,
+                  self.checkIsCurrent(epoch: epoch, isAutomatic: true) else { return }
             if case .disconnected = self.state {
                 self.startConnection()
             }

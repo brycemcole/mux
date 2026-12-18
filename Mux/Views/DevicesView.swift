@@ -377,7 +377,7 @@ struct DevicesView: View {
                 return
             }
             sessionManager.focus(existing)
-            existing.verifyAliveOrReconnect()
+            existing.verifyAliveOrReconnect(isAutomatic: false)
             return
         }
         if case .password = device.authMethod, store.savedPassword(for: device.id) == nil {
